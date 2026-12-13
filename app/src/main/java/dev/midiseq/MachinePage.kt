@@ -287,7 +287,7 @@ class MachinePage(
             toolRect(3).contains(x, y) -> { machine.copyPattern(); flash("PATTERN ${machine.current + 1} COPIED") }
             toolRect(4).contains(x, y) -> if (machine.pastePattern()) flash("PASTED INTO ${machine.current + 1}") else flash("NOTHING COPIED YET")
             toolRect(5).contains(x, y) -> {
-                if (machine.song.isEmpty()) flash("MAKE A SONG FIRST") else machine.setSongMode(!machine.songMode)
+                if (machine.song.isEmpty()) flash("MAKE A SONG FIRST") else machine.changeSongMode(!machine.songMode)
             }
         }
     }
@@ -304,7 +304,7 @@ class MachinePage(
                 return
             }
             btnSongMode.contains(x, y) -> {
-                if (machine.song.isEmpty()) flash("ADD A PATTERN FIRST") else machine.setSongMode(!machine.songMode)
+                if (machine.song.isEmpty()) flash("ADD A PATTERN FIRST") else machine.changeSongMode(!machine.songMode)
                 return
             }
             btnUp.contains(x, y) && machine.song.size > songVisible -> { songTop = maxOf(0, songTop - songVisible); return }

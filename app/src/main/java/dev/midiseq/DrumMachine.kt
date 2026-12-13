@@ -143,7 +143,7 @@ class DrumMachine(private val sampler: Sampler) {
         touch()
     }
 
-    fun setSongMode(on: Boolean) {
+    fun changeSongMode(on: Boolean) {
         songMode = on && song.isNotEmpty()
         songFresh = true
         queued = -1

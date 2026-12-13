@@ -131,6 +131,6 @@ object Storage {
         dm.optJSONArray("row_volumes")?.let { rv ->
             for (i in 0 until minOf(DM_ROWS, rv.length())) machine.rowVols[i] = rv.getInt(i).coerceIn(0, 127)
         }
-        machine.setSongMode(dm.optBoolean("song_mode", false))
+        machine.changeSongMode(dm.optBoolean("song_mode", false))
     }
 }
