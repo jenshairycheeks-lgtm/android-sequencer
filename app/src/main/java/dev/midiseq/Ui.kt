@@ -38,7 +38,9 @@ class Ui {
         c.drawRoundRect(tmp, radius, radius, fill)
     }
 
-    fun rr(c: Canvas, r: RectF, color: Int, radius: Float = 8f) = rr(c, r.left, r.top, r.right, r.bottom, color, radius)
+    fun rr(c: Canvas, r: RectF, color: Int, radius: Float = 8f) {
+        rr(c, r.left, r.top, r.right, r.bottom, color, radius)
+    }
 
     fun rrOutline(c: Canvas, l: Float, t: Float, r: Float, b: Float, color: Int, width: Float, radius: Float = 8f) {
         stroke.color = color
