@@ -12,7 +12,8 @@ import java.util.concurrent.locks.LockSupport
  */
 class Sequencer(
     private val song: Song,
-    private val drums: DrumSynth,
+    private val sampler: Sampler,
+    private val machine: DrumMachine,
     private val out: (ByteArray) -> Boolean,
 ) {
 
@@ -162,6 +163,7 @@ class Sequencer(
 
         while (running) {
             if (startReq.getAndSet(false)) {
+                machine.onStart()
                 volumesReq.set(true)                 // volumes go out before the first notes
                 songTick = 0
                 currentStep = 0
@@ -171,6 +173,7 @@ class Sequencer(
             }
             if (recStartReq.getAndSet(false)) {
                 if (!playing) {                      // start with a one-bar count-in
+                    machine.onStart()
                     volumesReq.set(true)
                     songTick = 0
                     currentStep = 0
@@ -199,6 +202,7 @@ class Sequencer(
                     send(0xFC)                       // MIDI Stop
                 }
                 allNotesOff()
+                machine.onStop()
             }
 
             // Sleep most of the tick, spin the last ~1 ms for accuracy
@@ -221,7 +225,7 @@ class Sequencer(
                 val tr = song.tracks[(pv shr 8) and 0xFF]
                 val pitch = pv and 0xFF
                 if (tr.usesBuiltIn) {
-                    drums.trigger(pitch, 100, tr.volume)
+                    sampler.trigger(pitch, 100, builtInGain(tr, pitch))
                 } else {
                     if (previewPitch >= 0) noteOff(previewPitch, previewCh)
                     previewPitch = pitch
@@ -238,6 +242,7 @@ class Sequencer(
 
             if (songTick % TICKS_PER_BAR == 0L) applyQueued()   // clip changes land on the bar
             currentStep = ((songTick / TICKS_PER_STEP) % STEPS).toInt()
+            if (songTick % TICKS_PER_STEP == 0L) machine.playStep(currentStep)   // the Drum machine
 
             // Notes that have finished
             for (list in voices) {
@@ -265,7 +270,7 @@ class Sequencer(
                     }
                 }
                 if (tr.usesBuiltIn) {
-                    for (n in pending) drums.trigger(n.pitch, n.velocity, tr.volume)
+                    for (n in pending) sampler.trigger(n.pitch, n.velocity, builtInGain(tr, n.pitch))
                 } else {
                     for (n in pending) startNote(t, n.pitch, n.velocity, tr.channel, songTick + maxOf(1, n.length))
                 }
@@ -360,6 +365,9 @@ class Sequencer(
     private fun sendVolumes() {
         for (tr in song.tracks) if (!tr.usesBuiltIn) send(0xB0 or (tr.channel - 1), 7, tr.volume and 0x7F)
     }
+
+    /** A drum track on the built-in kit: its volume works like CC 7 did on Drum, plus the mixer. */
+    private fun builtInGain(tr: Track, pitch: Int) = machine.ccGain(tr.volume) * machine.gainFor(pitch)
 
     private fun noteOn(pitch: Int, vel: Int, ch: Int) = send(0x90 or (ch - 1), pitch, vel)
     private fun noteOff(pitch: Int, ch: Int) = send(0x80 or (ch - 1), pitch, 0)

@@ -1,6 +1,7 @@
 # MidiSeq (Android)
 
-Android port of the T5 8-track MIDI sequencer (read-only reference: `t5-sequencer`).
+The T5 8-track MIDI sequencer and the Drum app (RG35XX) in one Android app
+(read-only references: `t5-sequencer`, `Drum808`).
 
 **Now (step 3):** the T5's screens, in colour, landscape: EDIT (8 tracks x 16 steps), CLIPS
 (8 x 8 launcher with scenes), piano roll, drum editor and the track settings panel. Same engine as
@@ -17,6 +18,25 @@ Every push to `main` builds the app on GitHub (Actions) and puts the newest APK 
 2. Tap **MidiSeq.apk** to download it, then open it.
 3. The first time, allow your browser (or file manager) to "install unknown apps" when asked.
 4. Later builds install over the top. No need to uninstall.
+
+## DRUM tab (the Drum app)
+
+12 drums x 16 steps, 16 patterns, accents, a song chain with song mode, and a mixer, playing the
+Drum app's 808 and Vintage kits (`app/src/main/assets/kits`, same file names as Drum: `NN_name.wav`).
+It follows the sequencer's PLAY / STOP and tempo, like Drum followed the T5.
+
+| Control | Action |
+|---|---|
+| Step tap / hold | On / off, hold = accent (or turn ACCENT on and tap) |
+| Drum name | Hear it |
+| 1-16 | Choose a pattern (while playing it switches at the next bar) |
+| SONG | The chain: pattern and repeats per entry, COPY, DELETE, tap the blocks to edit that pattern |
+| SONG MODE | Plays the chain instead of the chosen pattern |
+| MIXER | Sound output (speaker, headphones, USB e.g. FM-1), kit, master and a level per drum |
+| COPY / PASTE | Copy the pattern on screen into another |
+| CLEAR (top bar) | Tap twice: clears the pattern on screen |
+
+The sequencer's DRUMS track plays the same kit (hold its label: Sound = built-in kit or MIDI out).
 
 ## Using it (same as the T5)
 

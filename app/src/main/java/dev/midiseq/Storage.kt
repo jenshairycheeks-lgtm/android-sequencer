@@ -9,7 +9,7 @@ import java.io.File
 object Storage {
     private fun file(ctx: Context) = File(ctx.filesDir, "song.json")
 
-    fun save(ctx: Context, song: Song) {
+    fun save(ctx: Context, song: Song, machine: DrumMachine, sampler: Sampler) {
         val root = JSONObject()
         root.put("bpm", song.bpm)
         val tracks = JSONArray()
@@ -41,6 +41,21 @@ object Storage {
             )
         }
         root.put("tracks", tracks)
+
+        // The Drum machine (same fields as Drum's patterns.json)
+        val dm = JSONObject()
+        synchronized(machine.lock) {
+            dm.put("current", machine.current)
+            dm.put("patterns", JSONArray().apply {
+                for (p in machine.patterns) put(JSONArray().apply { for (r in p) put(JSONArray().apply { r.forEach { put(it) } }) })
+            })
+            dm.put("song", JSONArray().apply { for (e in machine.song) put(JSONArray().put(e[0]).put(e[1])) })
+        }
+        dm.put("song_mode", machine.songMode)
+        dm.put("master_volume", machine.masterVol)
+        dm.put("row_volumes", JSONArray().apply { machine.rowVols.forEach { put(it) } })
+        dm.put("kit", sampler.kitName)
+        root.put("drum", dm)
         val f = file(ctx)
         val tmp = File(f.path + ".tmp")
         tmp.writeText(root.toString())
@@ -48,7 +63,7 @@ object Storage {
     }
 
     /** Loads the saved song into [song]. Leaves the defaults if there is none or it can't be read. */
-    fun load(ctx: Context, song: Song) {
+    fun load(ctx: Context, song: Song, machine: DrumMachine, sampler: Sampler) {
         val f = file(ctx)
         if (!f.exists()) return
         try {
@@ -84,8 +99,38 @@ object Storage {
                     }
                 }
             }
+            root.optJSONObject("drum")?.let { loadMachine(it, machine, sampler) }
         } catch (e: Exception) {
             // a damaged file: keep what loaded so far
         }
+    }
+
+    private fun loadMachine(dm: JSONObject, machine: DrumMachine, sampler: Sampler) {
+        val kit = dm.optString("kit", "")
+        if (kit.isNotEmpty() && kit != sampler.kitName && kit in sampler.kits()) sampler.loadKit(kit)
+        synchronized(machine.lock) {
+            dm.optJSONArray("patterns")?.let { pats ->
+                for (p in 0 until minOf(DM_PATTERNS, pats.length())) {
+                    val pj = pats.getJSONArray(p)
+                    for (r in 0 until minOf(DM_ROWS, pj.length())) {
+                        val rj = pj.getJSONArray(r)
+                        for (s in 0 until minOf(STEPS, rj.length())) machine.patterns[p][r][s] = rj.getInt(s).coerceIn(0, 2)
+                    }
+                }
+            }
+            machine.song.clear()
+            dm.optJSONArray("song")?.let { sj ->
+                for (i in 0 until minOf(DM_SONG_MAX, sj.length())) {
+                    val e = sj.getJSONArray(i)
+                    machine.song.add(intArrayOf(Math.floorMod(e.getInt(0), DM_PATTERNS), e.getInt(1).coerceIn(1, 64)))
+                }
+            }
+        }
+        machine.current = Math.floorMod(dm.optInt("current", 0), DM_PATTERNS)
+        machine.masterVol = dm.optInt("master_volume", 100).coerceIn(0, 127)
+        dm.optJSONArray("row_volumes")?.let { rv ->
+            for (i in 0 until minOf(DM_ROWS, rv.length())) machine.rowVols[i] = rv.getInt(i).coerceIn(0, 127)
+        }
+        machine.setSongMode(dm.optBoolean("song_mode", false))
     }
 }

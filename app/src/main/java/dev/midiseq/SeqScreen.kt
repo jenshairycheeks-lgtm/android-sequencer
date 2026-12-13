@@ -29,9 +29,10 @@ class SeqScreen(
     private val seq: Sequencer,
     private val midiName: () -> String?,
     private val onChooseDevice: () -> Unit,
+    private val machinePage: MachinePage,
 ) : View(context) {
 
-    private enum class Mode { EDIT, CLIPS, ROLL, DRUM }
+    private enum class Mode { EDIT, CLIPS, ROLL, DRUM, MACHINE }   // DRUM = T5 drum editor, MACHINE = the Drum app
 
     // ---- layout, in T5 pixels ----
     private var scale = 1f
@@ -51,7 +52,7 @@ class SeqScreen(
     private val btnMinus = RectF(230f, 10f, 280f, 60f)
     private val btnPlus = RectF(420f, 10f, 470f, 60f)
     private val info = RectF(480f, 10f, 620f, 60f)
-    private val btnView = RectF(630f, 10f, 780f, 60f)
+    private val tabs = RectF(600f, 10f, 780f, 60f)                 // EDIT | CLIPS | DRUM
     private val btnClear = RectF(790f, 10f, 950f, 60f)
 
     // ---- state ----
@@ -129,8 +130,9 @@ class SeqScreen(
         clipW = (W - LABEL_W) / CLIPS
         // Right-hand buttons stay at the right edge; the info box takes the room in between
         btnClear.set(W - 170f, 10f, W - 10f, 60f)
-        btnView.set(W - 330f, 10f, W - 180f, 60f)
-        info.set(480f, 10f, btnView.left - 10f, 60f)
+        tabs.set(maxOf(600f, W - 380f), 10f, W - 180f, 60f)
+        info.set(480f, 10f, tabs.left - 10f, 60f)
+        machinePage.layout(W, H)
     }
 
     // =====================================================================
@@ -143,7 +145,8 @@ class SeqScreen(
 
         val key = stateKey()
         val now = SystemClock.uptimeMillis()
-        val showPh = mode == Mode.EDIT && editTrack < 0 && seq.playing
+        val showPh = editTrack < 0 && seq.playing &&
+            (mode == Mode.EDIT || (mode == Mode.MACHINE && machinePage.showsPlayhead()))
         // The playhead is low priority: at most every ~400 ms, skipping steps (like the T5)
         val phDue = (showPh && seq.currentStep != shownStep && now - lastDraw > 400) || (!showPh && shownStep != -1)
         if (key != shownKey || phDue) invalidate()
@@ -154,6 +157,7 @@ class SeqScreen(
         b.append(mode).append(editTrack).append(seq.playing).append(seq.recording).append(seq.countIn)
         b.append(song.edits).append(seq.recorded).append(seq.barChanges).append(song.bpm)
         b.append(seq.lastInNote).append(seq.lastInChannel).append(seq.inCount).append(midiName())
+        b.append(machinePage.key())
         b.append(message).append(clearArmedAt != 0L).append(rollBase).append(rollLenIdx).append(drumRow)
         for (tr in song.tracks) {
             b.append(tr.activeClip).append(tr.clipOn).append(tr.queued).append(tr.muted).append(tr.armed)
@@ -162,7 +166,7 @@ class SeqScreen(
         return b.toString()
     }
 
-    private fun flash(msg: String) {
+    fun flash(msg: String) {
         message = msg
         messageUntil = SystemClock.uptimeMillis() + 2500
         invalidate()
@@ -186,6 +190,7 @@ class SeqScreen(
             Mode.CLIPS -> drawLauncher(canvas)
             Mode.ROLL -> drawRoll(canvas)
             Mode.DRUM -> drawDrumEditor(canvas)
+            Mode.MACHINE -> machinePage.draw(canvas)
         }
         drawStrip(canvas)
         canvas.restore()
@@ -300,13 +305,20 @@ class SeqScreen(
         val line2 = if (seq.lastInNote >= 0) "In  ${MidiText.noteName(seq.lastInNote)} · ch ${seq.lastInChannel}" else "In  –"
         label(c, line2, info.left + 26f, info.top + 42f, 15f, inkSoft)
 
-        // Screen switch and CLEAR
-        val viewLabel = when (mode) {
-            Mode.EDIT -> "CLIPS"
-            Mode.CLIPS -> "EDIT"
-            else -> "BACK"
+        // Tabs: EDIT (with the piano roll and drum editor) | CLIPS | DRUM (the drum machine)
+        rr(c, tabs.left, tabs.top, tabs.right, tabs.bottom, surface, 12f)
+        val tabNames = arrayOf("EDIT", "CLIPS", "DRUM")
+        val active = when (mode) {
+            Mode.CLIPS -> 1
+            Mode.MACHINE -> 2
+            else -> 0
         }
-        button(c, btnView, viewLabel, if (mode == Mode.CLIPS) dark else surface)
+        for (i in 0..2) {
+            val r = tabRect(i)
+            if (i == active) rr(c, r.left + 3, r.top + 3, r.right - 3, r.bottom - 3, dark, 10f)
+            val name = if (i == 0 && (mode == Mode.ROLL || mode == Mode.DRUM)) "‹ EDIT" else tabNames[i]
+            centred(c, name, r, 15f, if (i == active) Color.WHITE else ink, bold)
+        }
         if (mode != Mode.CLIPS) {
             if (clearArmedAt != 0L) button(c, btnClear, "SURE?", recRed) else button(c, btnClear, "CLEAR")
         }
@@ -347,6 +359,11 @@ class SeqScreen(
             fill.color = recRed
             c.drawCircle(chip.centerX(), bottom - 14f, 8f, fill)
         }
+    }
+
+    private fun tabRect(i: Int): RectF {
+        val w = tabs.width() / 3
+        return RectF(tabs.left + i * w, tabs.top, tabs.left + (i + 1) * w, tabs.bottom)
     }
 
     private fun stepColor(s: Int) = if ((s / 4) % 2 == 0) surface else surfaceAlt
@@ -532,6 +549,7 @@ class SeqScreen(
                 label(c, "${song.tracks[rollTrack].name} · clip ${rollClip + 1} · from ${MidiText.noteName(rollBase)}",
                     560f, phY + 25, 15f, inkSoft)
             }
+            Mode.MACHINE -> shownStep = if (seq.playing) seq.currentStep else -1
             Mode.DRUM -> {
                 shownStep = -1
                 button(c, btnSoundDown, "SOUND –", size = 15f)
@@ -617,6 +635,7 @@ class SeqScreen(
                 holdFired = false
                 when {
                     editTrack >= 0 -> onPanelTap(x, y)
+                    mode == Mode.MACHINE && machinePage.wantsHold(x, y) -> uiHandler.postDelayed(holdRunnable, 500)
                     onLabel(x, y) || onClipSlot(x, y) -> uiHandler.postDelayed(holdRunnable, 600)
                     else -> onTap(x, y)
                 }
@@ -624,7 +643,9 @@ class SeqScreen(
             MotionEvent.ACTION_UP -> {
                 uiHandler.removeCallbacks(holdRunnable)
                 if (!holdFired && editTrack < 0) {
-                    if (onLabel(downX, downY)) {                       // tap a label: mute / unmute
+                    if (mode == Mode.MACHINE && machinePage.wantsHold(downX, downY)) {
+                        machinePage.tap(downX, downY)              // a tap on the drum grid
+                    } else if (onLabel(downX, downY)) {                       // tap a label: mute / unmute
                         val tr = song.tracks[trackAt(downY)]
                         tr.muted = !tr.muted
                         song.touch()
@@ -650,7 +671,9 @@ class SeqScreen(
     /** Held a label (open the track's settings) or a clip (play it now and edit it). */
     private fun onHold() {
         holdFired = true
-        if (onLabel(downX, downY)) {
+        if (mode == Mode.MACHINE && machinePage.wantsHold(downX, downY)) {
+            machinePage.hold(downX, downY)                         // hold a drum step: accent
+        } else if (onLabel(downX, downY)) {
             editTrack = trackAt(downY)
         } else if (onClipSlot(downX, downY)) {
             seq.selectClipNow(trackAt(downY), clipAt(downX))
@@ -666,6 +689,7 @@ class SeqScreen(
             Mode.CLIPS -> if (y >= phY && x >= LABEL_W) seq.launchScene(clipAt(x))
             Mode.ROLL -> onRollTap(x, y)
             Mode.DRUM -> onDrumTap(x, y)
+            Mode.MACHINE -> machinePage.tap(x, y)
             Mode.EDIT -> {
                 if (y >= phY || x < LABEL_W) return
                 val t = trackAt(y)
@@ -686,7 +710,9 @@ class SeqScreen(
             btnMinus.contains(x, y) -> { song.bpm = maxOf(40, song.bpm - 5); song.touch() }
             btnPlus.contains(x, y) -> { song.bpm = minOf(300, song.bpm + 5); song.touch() }
             info.contains(x, y) -> onChooseDevice()
-            btnView.contains(x, y) -> { mode = if (mode == Mode.EDIT) Mode.CLIPS else Mode.EDIT; clearArmedAt = 0L }
+            tabRect(0).contains(x, y) -> { mode = Mode.EDIT; clearArmedAt = 0L }
+            tabRect(1).contains(x, y) -> { mode = Mode.CLIPS; clearArmedAt = 0L }
+            tabRect(2).contains(x, y) -> { mode = Mode.MACHINE; clearArmedAt = 0L }
             btnClear.contains(x, y) && mode != Mode.CLIPS -> onClear()
         }
         invalidate()
@@ -699,7 +725,8 @@ class SeqScreen(
             return
         }
         clearArmedAt = 0L
-        if (mode == Mode.ROLL || mode == Mode.DRUM) song.clear(rollTrack, rollClip)
+        if (mode == Mode.MACHINE) machinePage.clear()
+        else if (mode == Mode.ROLL || mode == Mode.DRUM) song.clear(rollTrack, rollClip)
         else for (t in 0 until TRACKS) song.clear(t, song.tracks[t].activeClip)
     }
 

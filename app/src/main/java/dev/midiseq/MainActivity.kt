@@ -15,7 +15,8 @@ import android.view.WindowManager
 class MainActivity : Activity() {
 
     private val song = Song()
-    private val drums = DrumSynth()
+    private lateinit var sampler: Sampler
+    private lateinit var machine: DrumMachine
     private lateinit var seq: Sequencer
     private lateinit var link: MidiLink
     private lateinit var screen: SeqScreen
@@ -36,10 +37,15 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        Storage.load(this, song)
-        savedEdits = song.edits
-        seq = Sequencer(song, drums) { bytes -> link.send(bytes) }
-        screen = SeqScreen(this, song, seq, midiName = { link.connectedName }, onChooseDevice = { chooseDevice() })
+        sampler = Sampler(this)
+        sampler.loadKit(sampler.kits().firstOrNull { it == "808" } ?: sampler.kits().firstOrNull() ?: "")
+        machine = DrumMachine(sampler)
+        Storage.load(this, song, machine, sampler)
+        savedEdits = changes()
+        seq = Sequencer(song, sampler, machine) { bytes -> link.send(bytes) }
+        val machinePage = MachinePage(machine, sampler, seq, Ui()) { msg -> screen.flash(msg) }
+        screen = SeqScreen(this, song, seq, midiName = { link.connectedName }, onChooseDevice = { chooseDevice() },
+            machinePage = machinePage)
         setContentView(screen)
         hideSystemBars()
 
@@ -51,7 +57,7 @@ class MainActivity : Activity() {
             },
             onIn = { data, offset, count -> seq.onMidiIn(data, offset, count) },
         )
-        drums.start()
+        sampler.start()
         seq.begin()
         link.autoConnect()
     }
@@ -75,14 +81,14 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         seq.stop()
         seq.end()
-        drums.stop()
+        sampler.stop()
         link.release()
         super.onDestroy()
     }
 
     // Saves about 3 seconds after the last change, like the T5
     private fun autosave() {
-        val e = song.edits
+        val e = changes()
         val now = System.currentTimeMillis()
         if (e != savedEdits) {
             if (editsChangedAt == 0L) editsChangedAt = now
@@ -91,10 +97,13 @@ class MainActivity : Activity() {
     }
 
     private fun save() {
-        Storage.save(this, song)
-        savedEdits = song.edits
+        Storage.save(this, song, machine, sampler)
+        savedEdits = changes()
         editsChangedAt = 0L
     }
+
+    /** Changes worth saving: the sequencer's song and the drum machine. */
+    private fun changes() = song.edits * 31 + machine.rev
 
     private fun chooseDevice() {
         val devices = link.devices().filter { it.inputPortCount > 0 }
