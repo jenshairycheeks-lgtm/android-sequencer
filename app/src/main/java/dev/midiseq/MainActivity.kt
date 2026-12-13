@@ -15,6 +15,7 @@ import android.view.WindowManager
 class MainActivity : Activity() {
 
     private val song = Song()
+    private val drums = DrumSynth()
     private lateinit var seq: Sequencer
     private lateinit var link: MidiLink
     private lateinit var screen: SeqScreen
@@ -37,7 +38,7 @@ class MainActivity : Activity() {
 
         Storage.load(this, song)
         savedEdits = song.edits
-        seq = Sequencer(song) { bytes -> link.send(bytes) }
+        seq = Sequencer(song, drums) { bytes -> link.send(bytes) }
         screen = SeqScreen(this, song, seq, midiName = { link.connectedName }, onChooseDevice = { chooseDevice() })
         setContentView(screen)
         hideSystemBars()
@@ -50,6 +51,7 @@ class MainActivity : Activity() {
             },
             onIn = { data, offset, count -> seq.onMidiIn(data, offset, count) },
         )
+        drums.start()
         seq.begin()
         link.autoConnect()
     }
@@ -73,6 +75,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         seq.stop()
         seq.end()
+        drums.stop()
         link.release()
         super.onDestroy()
     }

@@ -10,7 +10,11 @@ import java.util.concurrent.locks.LockSupport
  * Runs on its own high-priority thread, one loop per MIDI clock tick (24 per beat), so
  * screen redraws never disturb the timing. The screen only sets requests and reads state.
  */
-class Sequencer(private val song: Song, private val out: (ByteArray) -> Boolean) {
+class Sequencer(
+    private val song: Song,
+    private val drums: DrumSynth,
+    private val out: (ByteArray) -> Boolean,
+) {
 
     @Volatile var playing = false
         private set
@@ -70,7 +74,8 @@ class Sequencer(private val song: Song, private val out: (ByteArray) -> Boolean)
     fun recordStart() = recStartReq.set(true)   // when stopped: starts playing with a one-bar count-in
     fun recordStop() = recStopReq.set(true)
     fun resendVolumes() = volumesReq.set(true)
-    fun preview(pitch: Int, ch: Int) { previews.add((pitch shl 8) or ch) }
+    /** Play one note on a track's sound (grid taps, TEST). */
+    fun preview(track: Int, pitch: Int) { previews.add((track shl 8) or pitch) }
 
     // ---- Clip launching (T5: seqQueueClip / seqTapClip / seqLaunchScene) ----
     // While playing, changes wait for the next bar; when stopped they apply at once.
@@ -213,11 +218,17 @@ class Sequencer(private val song: Song, private val out: (ByteArray) -> Boolean)
             // A note played once from a grid tap
             val pv = previews.poll()
             if (pv != null) {
-                if (previewPitch >= 0) noteOff(previewPitch, previewCh)
-                previewPitch = pv shr 8
-                previewCh = pv and 0xFF
-                noteOn(previewPitch, 100, previewCh)
-                previewTicks = TICKS_PER_STEP * 2
+                val tr = song.tracks[(pv shr 8) and 0xFF]
+                val pitch = pv and 0xFF
+                if (tr.usesBuiltIn) {
+                    drums.trigger(pitch, 100, tr.volume)
+                } else {
+                    if (previewPitch >= 0) noteOff(previewPitch, previewCh)
+                    previewPitch = pitch
+                    previewCh = tr.channel
+                    noteOn(previewPitch, 100, previewCh)
+                    previewTicks = TICKS_PER_STEP * 2
+                }
             } else if (previewPitch >= 0 && --previewTicks <= 0) {
                 noteOff(previewPitch, previewCh)
                 previewPitch = -1
@@ -253,7 +264,11 @@ class Sequencer(private val song: Song, private val out: (ByteArray) -> Boolean)
                         if (n.start == pos) pending.add(n) else if (n.start > pos) break
                     }
                 }
-                for (n in pending) startNote(t, n.pitch, n.velocity, tr.channel, songTick + maxOf(1, n.length))
+                if (tr.usesBuiltIn) {
+                    for (n in pending) drums.trigger(n.pitch, n.velocity, tr.volume)
+                } else {
+                    for (n in pending) startNote(t, n.pitch, n.velocity, tr.channel, songTick + maxOf(1, n.length))
+                }
             }
             songTick++
         }
@@ -343,7 +358,7 @@ class Sequencer(private val song: Song, private val out: (ByteArray) -> Boolean)
 
     // Track volume: CC 7 on each track's channel, sent at PLAY and whenever it changes
     private fun sendVolumes() {
-        for (tr in song.tracks) send(0xB0 or (tr.channel - 1), 7, tr.volume and 0x7F)
+        for (tr in song.tracks) if (!tr.usesBuiltIn) send(0xB0 or (tr.channel - 1), 7, tr.volume and 0x7F)
     }
 
     private fun noteOn(pitch: Int, vel: Int, ch: Int) = send(0x90 or (ch - 1), pitch, vel)

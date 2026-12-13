@@ -46,6 +46,10 @@ class Track(name: String, channel: Int, type: Int) {
     @Volatile var queued = QUEUE_NONE
     val clips = Array(CLIPS) { Clip() }
     val kit = DEFAULT_KIT.copyOf()           // drum tracks: the note of each of the 8 sounds
+    @Volatile var builtIn = type == TRACK_DRUM   // drum tracks: play the app's own kit instead of sending MIDI
+
+    /** True if this track's notes go to the built-in drum kit rather than out as MIDI. */
+    val usesBuiltIn get() = type == TRACK_DRUM && builtIn
 }
 
 /** Kick, Snare, Clap, Closed hat, Open hat, Tom, Crash, Ride (General MIDI drum map). */

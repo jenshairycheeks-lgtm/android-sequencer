@@ -35,6 +35,7 @@ object Storage {
                     .put("muted", tr.muted)
                     .put("activeClip", tr.activeClip)
                     .put("clipOn", tr.clipOn)
+                    .put("builtIn", tr.builtIn)
                     .put("kit", JSONArray().apply { tr.kit.forEach { put(it) } })
                     .put("clips", clips)
             )
@@ -67,6 +68,7 @@ object Storage {
                 tr.muted = j.optBoolean("muted", false)
                 tr.activeClip = j.optInt("activeClip", 0).coerceIn(0, CLIPS - 1)
                 tr.clipOn = j.optBoolean("clipOn", true)
+                tr.builtIn = j.optBoolean("builtIn", tr.type == TRACK_DRUM)
                 j.optJSONArray("kit")?.let { k ->
                     for (i in 0 until minOf(KIT_SIZE, k.length())) tr.kit[i] = k.getInt(i).coerceIn(0, 127)
                 }
