@@ -34,6 +34,8 @@ object Storage {
                     .put("note", tr.note)
                     .put("muted", tr.muted)
                     .put("activeClip", tr.activeClip)
+                    .put("clipOn", tr.clipOn)
+                    .put("kit", JSONArray().apply { tr.kit.forEach { put(it) } })
                     .put("clips", clips)
             )
         }
@@ -64,6 +66,10 @@ object Storage {
                 tr.note = j.optInt("note", tr.note).coerceIn(0, 127)
                 tr.muted = j.optBoolean("muted", false)
                 tr.activeClip = j.optInt("activeClip", 0).coerceIn(0, CLIPS - 1)
+                tr.clipOn = j.optBoolean("clipOn", true)
+                j.optJSONArray("kit")?.let { k ->
+                    for (i in 0 until minOf(KIT_SIZE, k.length())) tr.kit[i] = k.getInt(i).coerceIn(0, 127)
+                }
                 val clips = j.getJSONArray("clips")
                 for (c in 0 until minOf(CLIPS, clips.length())) {
                     val cj = clips.getJSONObject(c)

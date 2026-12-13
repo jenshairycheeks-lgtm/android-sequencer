@@ -28,6 +28,8 @@ class Sequencer(private val song: Song, private val out: (ByteArray) -> Boolean)
         private set
     @Volatile var inCount = 0
         private set
+    @Volatile var barChanges = 0                 // bumps when queued clips start or stop at a bar
+        private set
 
     private val startReq = AtomicBoolean()
     private val stopReq = AtomicBoolean()
@@ -69,6 +71,45 @@ class Sequencer(private val song: Song, private val out: (ByteArray) -> Boolean)
     fun recordStop() = recStopReq.set(true)
     fun resendVolumes() = volumesReq.set(true)
     fun preview(pitch: Int, ch: Int) { previews.add((pitch shl 8) or ch) }
+
+    // ---- Clip launching (T5: seqQueueClip / seqTapClip / seqLaunchScene) ----
+    // While playing, changes wait for the next bar; when stopped they apply at once.
+
+    fun queueClip(t: Int, c: Int) {
+        val tr = song.tracks[t]
+        if (!playing) { tr.activeClip = c; tr.clipOn = true; tr.queued = QUEUE_NONE; barChanges++ }
+        else tr.queued = c
+    }
+
+    fun queueStop(t: Int) {
+        val tr = song.tracks[t]
+        if (!playing) { tr.clipOn = false; tr.queued = QUEUE_NONE; barChanges++ }
+        else tr.queued = QUEUE_STOP
+    }
+
+    /** Tap a clip: queue it / stop the one playing / cancel a queued one. */
+    fun tapClip(t: Int, c: Int) {
+        val tr = song.tracks[t]
+        when {
+            tr.queued == c -> tr.queued = QUEUE_NONE
+            tr.activeClip == c && tr.clipOn -> queueStop(t)
+            else -> queueClip(t, c)
+        }
+    }
+
+    /** Switch at once (for editing). */
+    fun selectClipNow(t: Int, c: Int) {
+        val tr = song.tracks[t]
+        tr.activeClip = c
+        tr.clipOn = true
+        tr.queued = QUEUE_NONE
+        barChanges++
+    }
+
+    /** Every track plays this clip column; empty ones stop. */
+    fun launchScene(c: Int) {
+        for (t in 0 until TRACKS) if (song.hasNotes(t, c)) queueClip(t, c) else queueStop(t)
+    }
 
     /** Raw bytes from the connected device (called on the MIDI thread). Keeps note on / off. */
     fun onMidiIn(data: ByteArray, offset: Int, count: Int) {
@@ -256,7 +297,10 @@ class Sequencer(private val song: Song, private val out: (ByteArray) -> Boolean)
             val start = step * TICKS_PER_STEP
             if (song.startsAt(t, c, start, o.pitch)) continue          // already there
             val len = if (tr.type == TRACK_DRUM) TICKS_PER_STEP / 2 else lenSteps * TICKS_PER_STEP - 1
-            if (song.addNote(t, c, Note(start, o.pitch, o.vel, len))) recorded++
+            if (song.addNote(t, c, Note(start, o.pitch, o.vel, len))) {
+                if (tr.type == TRACK_DRUM) song.kitEnsure(t, o.pitch)   // so it shows in the drum editor
+                recorded++
+            }
         }
     }
 
@@ -286,12 +330,15 @@ class Sequencer(private val song: Song, private val out: (ByteArray) -> Boolean)
     }
 
     private fun applyQueued() {
+        var changed = false
         for (tr in song.tracks) {
             val q = tr.queued
             if (q == QUEUE_NONE) continue
             if (q == QUEUE_STOP) tr.clipOn = false else { tr.activeClip = q; tr.clipOn = true }
             tr.queued = QUEUE_NONE
+            changed = true
         }
+        if (changed) barChanges++
     }
 
     // Track volume: CC 7 on each track's channel, sent at PLAY and whenever it changes
